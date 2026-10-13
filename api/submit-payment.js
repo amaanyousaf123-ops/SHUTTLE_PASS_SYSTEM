@@ -129,7 +129,9 @@ module.exports = async (req, res) => {
 
     // Compute month dates
     const lastDay = new Date(year, month, 0).getDate();
-    const issueDate = `01-${String(month).padStart(2, '0')}-${year}`;
+    const issueDate = passType === 'Half' 
+      ? `16-${String(month).padStart(2, '0')}-${year}`
+      : `01-${String(month).padStart(2, '0')}-${year}`;
     const validTill = `${String(lastDay).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
     const nowIso = new Date().toISOString();
 

@@ -436,7 +436,10 @@ const server = http.createServer((req, res) => {
   // ── GET Members API ──
   if (req.method === 'GET' && urlPath === '/api/members') {
     const state = getSystemState();
-    const query = (new URL('http://localhost' + req.url).searchParams.get('q') || '').toLowerCase().trim();
+    const params = new URL('http://localhost' + req.url).searchParams;
+    const query  = (params.get('q') || '').toLowerCase().trim();
+    const exactId = params.get('id') ? parseInt(params.get('id'), 10) : null;
+
     const members = (state.members || []).map(m => ({
       id: m.id,
       name: m.name,
@@ -446,16 +449,27 @@ const server = http.createServer((req, res) => {
       photo: m.photo || ''
     }));
 
+    // Exact ID lookup (used by self-service portal)
+    if (exactId) {
+      const found = members.find(m => parseInt(m.id, 10) === exactId);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: !!found, members: found ? [found] : [] }));
+      return;
+    }
+
     if (!query) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, members: members.slice(0, 50) }));
       return;
     }
 
-    const filtered = members.filter(m => 
-      (m.name && m.name.toLowerCase().includes(query)) ||
-      (m.cnic && m.cnic.toLowerCase().includes(query)) ||
+    // Support pure numeric query as exact ID match (portal enters "42" or "CC-00042")
+    const numericQuery = parseInt(query.replace(/cc-?0*/i, ''), 10);
+    const filtered = members.filter(m =>
+      (m.name   && m.name.toLowerCase().includes(query)) ||
+      (m.cnic   && m.cnic.toLowerCase().includes(query)) ||
       (m.houseNo && m.houseNo.toLowerCase().includes(query)) ||
+      (!isNaN(numericQuery) && parseInt(m.id, 10) === numericQuery) ||
       (String(m.id).includes(query))
     ).slice(0, 30);
 
@@ -490,10 +504,12 @@ const server = http.createServer((req, res) => {
           paymentSeq: parseInt(assignedSerial, 10) || 1,
           month: parseInt(payload.month, 10),
           year: parseInt(payload.year, 10),
-          issueDate: payload.issueDate || `01-${String(payload.month).padStart(2, '0')}-${payload.year}`,
+          issueDate: payload.issueDate || (payload.passType === 'Half' 
+            ? `16-${String(payload.month).padStart(2, '0')}-${payload.year}` 
+            : `01-${String(payload.month).padStart(2, '0')}-${payload.year}`),
           validTill: payload.validTill || `${String(lastDay).padStart(2, '0')}-${String(payload.month).padStart(2, '0')}-${payload.year}`,
           passType: payload.passType || 'Full',
-          amount: Number(payload.amount) || 8000,
+          amount: Number(payload.amount) || (payload.passType === 'Half' ? 4000 : 8000),
           paymentMethod: `Online OCR Verified (${payload.provider || 'Bank'})`,
           transactionId: payload.transactionId,
           status: 'active',
